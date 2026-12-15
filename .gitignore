@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Local / OS
+.DS_Store
+Thumbs.db
+.env
+.env.*
+
+# unslop-anything temporary wiring snapshot
+.unslop-anything/wiring.json

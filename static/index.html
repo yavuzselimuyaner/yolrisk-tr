@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YolRisk TR | 7 Günlük Uzun Yol Hava ve Buzlanma Analizi</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-shield" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M4 5h16v7c0 4.5-3.5 7.5-8 9-4.5-1.5-8-4.5-8-9V5z" />
+        <path d="M12 8v8" />
+        <path d="M9 11l3-3 3 3" />
+      </svg>
+      <div class="brand-copy">
+        <h1>YolRisk TR</h1>
+        <p class="subtitle">7 günlük güzergah hava, buzlanma ve KGM analizi</p>
+      </div>
+    </div>
+
+    <form id="search-form" class="search-bar" novalidate>
+      <div class="input-group">
+        <label for="origin-input">Nereden</label>
+        <input
+          id="origin-input"
+          name="from"
+          type="text"
+          list="tr-places"
+          autocomplete="off"
+          value="Ankara"
+          placeholder="Şehir veya ilçe"
+          required
+        />
+      </div>
+
+      <button id="swap-btn" type="button" class="icon-btn" title="Başlangıç ve varışı değiştir" aria-label="Başlangıç ve varış şehirlerini değiştir">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M7 16l-4-4 4-4" />
+          <path d="M3 12h14" />
+          <path d="M17 8l4 4-4 4" />
+          <path d="M21 12H7" />
+        </svg>
+      </button>
+
+      <div class="input-group">
+        <label for="dest-input">Nereye</label>
+        <input
+          id="dest-input"
+          name="to"
+          type="text"
+          list="tr-places"
+          autocomplete="off"
+          value="İstanbul"
+          placeholder="Şehir veya ilçe"
+          required
+        />
+      </div>
+
+      <label class="toggle-wrap" title="00:00-23:00 arası gece çıkış saatlerini de göster">
+        <input id="night-toggle" type="checkbox" />
+        <span>24 saat</span>
+      </label>
+
+      <button id="analyze-btn" type="submit" class="primary-btn">Analiz et</button>
+
+      <button id="share-btn" type="button" class="ghost-btn" title="Bu rota ve saatin bağlantısını kopyala">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+        </svg>
+        <span id="share-btn-label">Paylaş</span>
+      </button>
+    </form>
+
+    <datalist id="tr-places"></datalist>
+
+    <nav class="presets" aria-label="Sık kullanılan güzergahlar">
+      <button type="button" class="preset-chip" data-from="Ankara" data-to="İstanbul">Ankara - İstanbul</button>
+      <button type="button" class="preset-chip" data-from="Ankara" data-to="Samsun">Ankara - Samsun</button>
+      <button type="button" class="preset-chip" data-from="Ankara" data-to="Erzurum">Ankara - Erzurum</button>
+      <button type="button" class="preset-chip" data-from="İstanbul" data-to="İzmir">İstanbul - İzmir</button>
+      <button type="button" class="preset-chip" data-from="Ankara" data-to="Antalya">Ankara - Antalya</button>
+    </nav>
+  </header>
+
+  <div id="error-banner" class="banner banner-error hidden" role="alert"></div>
+  <div id="loading-overlay" class="loading-bar hidden" role="status" aria-live="polite">
+    <span class="loading-spinner" aria-hidden="true"></span>
+    <span id="loading-text">Rota geometrisi, rakım profili, 7 günlük hava tahmini ve KGM verisi alınıyor...</span>
+  </div>
+
+  <main class="layout">
+    <aside class="sidebar" aria-label="Güzergah özeti ve uyarılar">
+      <!-- Route summary -->
+      <section class="panel-section">
+        <div class="section-top">
+          <h2 id="route-title" class="route-heading">Güzergah bekleniyor</h2>
+          <span id="cache-badge" class="meta-tag hidden">Önbellek</span>
+        </div>
+        <div id="route-shields" class="shield-row" aria-label="Kullanılan karayolları"></div>
+        <dl class="meta-strip">
+          <div>
+            <dt>Mesafe</dt>
+            <dd id="stat-distance">-</dd>
+          </div>
+          <div>
+            <dt>Süre</dt>
+            <dd id="stat-duration">-</dd>
+          </div>
+          <div>
+            <dt>Zirve</dt>
+            <dd id="stat-elevation">-</dd>
+          </div>
+          <div>
+            <dt>Kontrol</dt>
+            <dd id="stat-points">-</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- Critical alerts -->
+      <div id="all-risky-banner" class="inline-notice notice-warn hidden" role="status">
+        Önümüzdeki 7 gün boyunca tamamen güvenli bir hava penceresi görünmüyor. En düşük riskli seçenek işaretlendi.
+      </div>
+      <div id="kgm-closed-banner" class="inline-notice notice-danger hidden" role="alert">
+        <strong>KGM kapalı yol bildirimi:</strong> Güzergah üzerinde trafiğe kapalı kesim var. Çıkmadan ALO 159 veya kgm.gov.tr ile teyit edin.
+      </div>
+
+      <!-- Best departure recommendation -->
+      <section class="panel-section best-section">
+        <div class="section-top">
+          <h3 class="section-title">En iyi çıkış penceresi</h3>
+          <button id="jump-best-btn" type="button" class="text-btn">Haritada göster</button>
+        </div>
+        <div class="score-summary-row">
+          <div class="summary-copy">
+            <div id="best-window-text" class="primary-metric">-</div>
+            <div id="best-meta-text" class="secondary-line">-</div>
+            <div id="best-confidence-text" class="confidence-line"></div>
+          </div>
+          <div id="best-score-badge" class="score-badge" aria-label="En iyi hava skoru">-</div>
+        </div>
+      </section>
+
+      <!-- Active departure inspection -->
+      <section class="panel-section">
+        <div class="section-top">
+          <h3 class="section-title">Seçili çıkış saati</h3>
+          <div class="section-badges">
+            <span id="active-confidence-badge" class="meta-tag"></span>
+            <span id="active-cap-badge" class="meta-tag tag-danger hidden">Hard-cap</span>
+          </div>
+        </div>
+        <div class="score-summary-row">
+          <div class="summary-copy">
+            <div id="active-time-label" class="primary-metric">-</div>
+            <div id="active-arrival-label" class="secondary-line">-</div>
+          </div>
+          <div id="active-score-badge" class="score-badge" aria-label="Seçili saat hava skoru">-</div>
+        </div>
+
+        <div id="bottleneck-box" class="bottleneck-block">
+          <div class="sub-label">Darboğaz kesimi</div>
+          <div id="bottleneck-loc" class="bottleneck-loc">-</div>
+          <ul id="bottleneck-reasons" class="reason-list"></ul>
+        </div>
+
+        <div class="breakdown-block">
+          <div class="sub-label">Hava risk kırılımı (darboğaz noktası)</div>
+          <div id="breakdown-bars" class="breakdown-bars"></div>
+        </div>
+      </section>
+
+      <!-- 7-day comparison -->
+      <section class="panel-section">
+        <div class="section-top">
+          <h3 class="section-title">7 günlük karşılaştırma</h3>
+          <span class="secondary-line">Hava skoru</span>
+        </div>
+        <div id="daily-list" class="daily-list"></div>
+      </section>
+
+      <!-- KGM live data -->
+      <section class="panel-section">
+        <div class="section-top">
+          <h3 class="section-title">KGM canlı yol durumu</h3>
+          <span id="kgm-updated-at" class="secondary-line">-</span>
+        </div>
+        <div id="kgm-counters" class="kgm-counters"></div>
+        <div id="kgm-tabs" class="kgm-tabs" role="tablist" aria-label="KGM uyarı kapsamı">
+          <button type="button" class="kgm-tab active" role="tab" aria-selected="true" data-scope="DIRECT">
+            Güzergah (<span id="kgm-tab-direct-cnt">0</span>)
+          </button>
+          <button type="button" class="kgm-tab" role="tab" aria-selected="false" data-scope="CORRIDOR">
+            Çevre kapalı (<span id="kgm-tab-corridor-cnt">0</span>)
+          </button>
+        </div>
+        <div id="kgm-alert-list" class="kgm-alert-list"></div>
+      </section>
+    </aside>
+
+    <section class="workspace" aria-label="Harita, rakım profili ve saatlik karar matrisi">
+      <!-- Map surface -->
+      <div class="map-surface">
+        <div id="map" role="region" aria-label="Güzergah risk haritası"></div>
+        <div class="map-bar">
+          <div class="map-legend">
+            <span class="legend-item"><i class="swatch swatch-safe" aria-hidden="true"></i>80-100 Güvenli</span>
+            <span class="legend-item"><i class="swatch swatch-caution" aria-hidden="true"></i>60-79 Dikkatli</span>
+            <span class="legend-item"><i class="swatch swatch-risky" aria-hidden="true"></i>35-59 Riskli</span>
+            <span class="legend-item"><i class="swatch swatch-danger" aria-hidden="true"></i>0-34 Tehlikeli</span>
+            <span class="legend-item">
+              <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" class="legend-svg-peak" aria-hidden="true"><path d="M8 2L14 13H2L8 2Z" /></svg>
+              Geçit
+            </span>
+            <span class="legend-item">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="#f59e0b" stroke-width="1.6" aria-hidden="true"><path d="M8 2L14 13H2L8 2Z" /><path d="M8 6.5v3" /><circle cx="8" cy="11.2" r="0.6" fill="#f59e0b" /></svg>
+              KGM çalışma
+            </span>
+            <span class="legend-item">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="#ef4444" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M4.5 8h7" /></svg>
+              KGM kapalı
+            </span>
+          </div>
+          <label class="legend-toggle">
+            <input id="kgm-layer-toggle" type="checkbox" checked />
+            <span>KGM pinleri</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Elevation profile -->
+      <section class="workspace-section">
+        <div class="section-top">
+          <h3 class="section-title">Rakım ve kesim risk profili</h3>
+          <span id="elev-active-summary" class="secondary-line"></span>
+        </div>
+        <div id="elevation-chart" class="elevation-chart"></div>
+      </section>
+
+      <!-- 7-day hourly decision matrix -->
+      <section class="workspace-section">
+        <div class="section-top">
+          <div>
+            <h3 class="section-title">7 gün saatlik hava skoru matrisi</h3>
+            <span class="secondary-line">Ok tuşlarıyla veya tıklayarak saat seçin</span>
+          </div>
+          <button id="play-btn" type="button" class="ghost-btn">
+            <svg id="play-icon" viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M4 3l9 5-9 5V3z" /></svg>
+            <span id="play-btn-label">Zaman akışı</span>
+          </button>
+        </div>
+        <div id="heatmap-container" class="heatmap-container"></div>
+      </section>
+    </section>
+  </main>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
